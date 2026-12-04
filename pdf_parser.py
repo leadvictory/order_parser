@@ -21,6 +21,8 @@ EXPECTED_KEYS = {
     "state": "",
     "zip": "",
     "country": "United States",
+    "ship_to": "",
+    "terms": "",
     "order_lines": [],
 }
 
@@ -113,6 +115,8 @@ def normalize_result(data: Dict[str, Any]) -> Dict[str, Any]:
         "state",
         "zip",
         "country",
+        "ship_to",
+        "terms",
     ]:
         result[key] = clean_text(result.get(key, ""))
 
@@ -155,6 +159,8 @@ def extract_order_details(file_path: str, model: str = "gemini-2.5-flash") -> Di
       "state": "",
       "zip": "",
       "country": "United States",
+      "ship_to": "",
+      "terms": "",
       "order_lines": [
         {
           "quantity": "",
@@ -193,6 +199,8 @@ def extract_order_details(file_path: str, model: str = "gemini-2.5-flash") -> Di
     "state": "",
     "zip": "",
     "country": "United States",
+    "ship_to": "",
+    "terms": "",
     "order_lines": [
         {
         "quantity": "",
@@ -240,6 +248,22 @@ def extract_order_details(file_path: str, model: str = "gemini-2.5-flash") -> Di
     - Do not use "Redmax", "RedMax", "Steven Willand", or other vendor/pay-to names as customer_name unless they are clearly inside the Ship To block.
     - Ignore phone numbers, fax numbers, emails, account numbers, PO status, dates, totals, and payment info when extracting address.
     - If both vendor and customer blocks exist, use Ship To/customer delivery address, not Pay To/vendor address.
+
+    Ship-to ID rules:
+    - ship_to is the ship-to code only, not the delivery address.
+    - Read it from the label "Ship to / notes:Ship-to ID:" or "Ship-to ID:".
+    - Example: "Ship to / notes:Ship-to ID: MTOOL" → ship_to is "MTOOL".
+    - Return only the ID token. Do not include "Ship-to ID", the company name, street, city, state, or zip.
+    - If no ship-to ID is shown, return "".
+
+    Terms rules:
+    - terms is the payment terms text immediately after the label "TERMS:".
+    - Examples:
+      "TERMS: Standard terms" → "Standard terms"
+      "TERMS: Net 90" → "Net 90"
+    - Do not include the "TERMS:" label itself.
+    - Do not use the price-disclaimer sentence that follows the terms line.
+    - If no TERMS line is shown, return "".
 
     Order line rules:
     - Extract each ordered item from the item table.
@@ -304,6 +328,8 @@ def extract_order_details(file_path: str, model: str = "gemini-2.5-flash") -> Di
                         "state": {"type": "string"},
                         "zip": {"type": "string"},
                         "country": {"type": "string"},
+                        "ship_to": {"type": "string"},
+                        "terms": {"type": "string"},
                         "order_lines": {
                             "type": "array",
                             "items": {
@@ -324,6 +350,8 @@ def extract_order_details(file_path: str, model: str = "gemini-2.5-flash") -> Di
                         "state",
                         "zip",
                         "country",
+                        "ship_to",
+                        "terms",
                         "order_lines"
                     ]
                 }

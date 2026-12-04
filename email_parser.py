@@ -56,6 +56,8 @@ def merge_order_data(body_data, attachment_data):
         "state": attachment_data.get("state") or body_data.get("state"),
         "zip": attachment_data.get("zip") or body_data.get("zip"),
         "country": attachment_data.get("country") or body_data.get("country") or "United States",
+        "terms": attachment_data.get("terms") or body_data.get("terms") or "",
+        "ship_to": attachment_data.get("ship_to") or body_data.get("ship_to") or "",
         "order_lines": attachment_data.get("order_lines") or body_data.get("order_lines") or [],
     }
 
