@@ -76,6 +76,40 @@ def login(sb, username, password):
     sb.sleep(5)
 
 
+def clear_order(sb):
+    """
+    After login, open My Order and clear the current cart.
+    Confirms the "Are you sure you want to clear the order ?" popup.
+    """
+    sb.switch_to_default_content()
+    sb.switch_to_frame('frame[name="Main"]')
+    sb.switch_to_frame('frame[name="menu"]')
+    sb.wait_for_element('a#lnk6', timeout=15)
+    sb.click('a#lnk6')
+    sb.sleep(3)
+
+    sb.switch_to_parent_frame()
+    sb.switch_to_frame('frame[name="content"]')
+    sb.wait_for_element('a[href*="mode=ClearOrder"]', timeout=15)
+
+    # confirm() blocks a normal click until OK is pressed, so schedule the
+    # click and accept the popup from the driver thread.
+    sb.execute_script(
+        """
+        var el = document.querySelector('a[href*="mode=ClearOrder"]');
+        if (!el) { throw new Error('Clear Order link not found'); }
+        setTimeout(function() { el.click(); }, 800);
+        """
+    )
+    alert_text = sb.accept_alert(timeout=15)
+    print(f"Clear order popup: {alert_text}")
+    if "clear the order" not in (alert_text or "").lower():
+        raise Exception(f"Unexpected clear-order popup: {alert_text}")
+    sb.sleep(3)
+    sb.switch_to_default_content()
+    return alert_text
+
+
 def add_items_batch(sb, batch):
     """
     Add up to 10 items using Quick Entry page.
@@ -90,6 +124,18 @@ def add_items_batch(sb, batch):
 
     sb.click('input[type="submit"][value="Accept"]')
     sb.sleep(3)
+
+    # Successful Quick Entry closes itself and expects a popup opener.
+    # Opened directly, that closer page stays up and hides the item rows.
+    page_source = ""
+    try:
+        page_source = sb.get_page_source()
+    except Exception:
+        page_source = ""
+    if "opener.location.href" in page_source and "window.close()" in page_source:
+        sb.open("https://www.swiedi.com/willand/webshop.php?mode=ShowOrder")
+        sb.sleep(2)
+        return
 
     bad_rows = []
     bad_keywords = [
@@ -141,10 +187,12 @@ def select_by_value_or_text(sb, selector, target):
 
     select_el = sb.find_element(selector)
     options = select_el.find_elements("tag name", "option")
+    parsed = []
 
     for option in options:
         value = (option.get_attribute("value") or "").strip()
         text = (option.text or "").strip()
+        parsed.append((value, text))
 
         if (
             value.lower() == target or
@@ -153,13 +201,59 @@ def select_by_value_or_text(sb, selector, target):
             sb.select_option_by_value(selector, value)
             return True
 
-    return False
-def checkout_order(sb, order):
-    sb.open("https://www.swiedi.com/willand/webshop.php?mode=Checkout")
-    sb.sleep(3)
+    prefix_matches = [
+        value for value, text in parsed
+        if text.lower().startswith(target) or value.lower() == target
+    ]
+    if len(prefix_matches) == 1 and prefix_matches[0]:
+        sb.select_option_by_value(selector, prefix_matches[0])
+        return True
 
-    sb.type('input[name="txtCustPO"]', str(order.get("order_number", "")))
-    sb.type('input[name="txtEmail"]', "info@stevenwillandinc.com")
+    contains_matches = [
+        value for value, text in parsed
+        if target in text.lower()
+    ]
+    if len(contains_matches) == 1 and contains_matches[0]:
+        sb.select_option_by_value(selector, contains_matches[0])
+        return True
+
+    return False
+
+
+def open_checkout(sb):
+    """Open checkout and wait until the Ship To dropdown is on the page."""
+    sb.switch_to_default_content()
+
+    handles = list(sb.driver.window_handles)
+    if handles:
+        sb.driver.switch_to.window(handles[0])
+        for extra in handles[1:]:
+            try:
+                sb.driver.switch_to.window(extra)
+                sb.driver.close()
+            except Exception:
+                pass
+        sb.driver.switch_to.window(handles[0])
+
+    for attempt in range(1, 3):
+        sb.open("https://www.swiedi.com/willand/webshop.php?mode=Checkout")
+        sb.sleep(2)
+        try:
+            sb.wait_for_element('select[name="txtShipto"]', timeout=15)
+            sb.wait_for_element('input[name="txtCustPO"]', timeout=15)
+            return
+        except Exception as e:
+            print(f"Checkout form not ready on attempt {attempt}: {e}")
+            print(f"Checkout URL: {sb.get_current_url()}")
+
+    raise Exception(
+        "Checkout Ship To dropdown was not available. "
+        f"URL: {sb.get_current_url()}"
+    )
+
+
+def checkout_order(sb, order):
+    open_checkout(sb)
 
     address1 = (order.get("address1") or "").strip()
     city = (order.get("city") or "").strip()
@@ -170,6 +264,28 @@ def checkout_order(sb, order):
     order_type = (order.get("order_type") or "").strip()
     ship_to = (order.get("ship_to") or "").strip()
     ship_via = (order.get("ship_via") or "").strip()
+
+    # Changing Ship To reloads checkout and clears PO, email, and terms.
+    # Select it before filling the rest of the form.
+    if ship_to:
+        current_ship_to = (sb.get_attribute('select[name="txtShipto"]', "value") or "").strip()
+        if current_ship_to.lower() != ship_to.lower():
+            found = select_by_value_or_text(
+                sb,
+                'select[name="txtShipto"]',
+                ship_to
+            )
+
+            if not found:
+                print(f"Ship To not found: {ship_to}")
+            else:
+                sb.sleep(2)
+                sb.wait_for_element('input[name="txtCustPO"]', timeout=20)
+                sb.wait_for_element('select[name="txtShipto"]', timeout=20)
+        print("ShipTo updated")
+
+    sb.type('input[name="txtCustPO"]', str(order.get("order_number", "")))
+    sb.type('input[name="txtEmail"]', "info@stevenwillandinc.com")
 
     if terms:
         found = select_by_value_or_text(
@@ -203,16 +319,6 @@ def checkout_order(sb, order):
                 'select[name="txtPayment"]',
                 matched_value
             )
-    if ship_to:
-        found = select_by_value_or_text(
-            sb,
-            'select[name="txtShipto"]',
-            ship_to
-        )
-
-        if not found:
-            print(f"Ship To not found: {ship_to}")
-        print("ShipTo updated")
     if ship_via:
         ship_via = ship_via.strip().lower()
 
@@ -257,6 +363,12 @@ def checkout_order(sb, order):
         sb.type('input[name="txtShipZip"]', zip_code)
 
     sb.select_option_by_value('select[name="txtPayment"]', 'On Account')
+
+    po_value = (sb.get_value('input[name="txtCustPO"]') or "").strip()
+    email_value = (sb.get_value('input[name="txtEmail"]') or "").strip()
+    if not po_value or not email_value:
+        raise Exception("Checkout PO or email was cleared before submit")
+
     sb.click('input#btnAccept')
     sb.sleep(8)
 
@@ -291,6 +403,7 @@ def upload_order(order_file, username, password):
 
     with SB() as sb:
         login(sb, username, password)
+        clear_order(sb)
 
         batches = list(chunk_list(items, ITEMS_PER_BATCH))
         print(f"Total batches: {len(batches)}")

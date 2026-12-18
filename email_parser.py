@@ -9,7 +9,9 @@ from email_utils import (
     extract_email_body,
     extract_login_id,
     find_password_for_login,
+    load_allowed_senders,
     send_reply_email,
+    sender_address,
 )
 from parser_utils import (
     extract_sku_quantity_pairs,
@@ -69,6 +71,12 @@ def process_message(mail, uid):
 
     subject = decode_mime_words(msg.get("Subject", ""))
     from_addr = decode_mime_words(msg.get("From", ""))
+    allowed = set(load_allowed_senders())
+    sender = sender_address(from_addr)
+    if sender not in allowed:
+        print(f"Skipped UID={uid} from {sender or from_addr}: sender is not allowed")
+        return False
+
     body = extract_email_body(msg)
 
     print(f"\nProcessing email UID={uid}")
@@ -214,7 +222,9 @@ def main():
         mail = None
         try:
             mail = connect_imap()
-            unread_uids = fetch_unread_message_uids(mail)
+            allowed_senders = load_allowed_senders()
+            print(f"Allowed senders: {', '.join(allowed_senders) or '(none)'}")
+            unread_uids = fetch_unread_message_uids(mail, allowed_senders)
 
             if unread_uids:
                 print(f"\nFound {len(unread_uids)} unread email(s).")
@@ -226,7 +236,9 @@ def main():
                 if uid in processed_uids:
                     continue
 
-                process_message(mail, uid)
+                handled = process_message(mail, uid)
+                if not handled:
+                    continue
                 processed_uids.add(uid)
                 save_processed_uids(processed_uids)
 

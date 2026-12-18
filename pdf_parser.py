@@ -369,33 +369,46 @@ def extract_order_details(file_path: str, model: str = "gemini-2.5-flash") -> Di
     return normalize_result(data)
 
 
+def test_one_pdf(filename: str = "", pdf_dir: str = "pdf") -> Dict[str, Any]:
+    """
+    Parse one PDF from the pdf directory and print the result.
+
+    Pass a file name to choose which PDF. With no name, the first PDF
+    in the directory is used.
+
+    Example:
+        python pdf_parser.py
+        python pdf_parser.py "240900-KEYMAR OUTDOORS LLC CRAIG11232026.pdf"
+    """
+    if not os.path.isdir(pdf_dir):
+        raise FileNotFoundError(f"PDF directory not found: {pdf_dir}")
+
+    pdf_files = sorted(
+        name for name in os.listdir(pdf_dir)
+        if name.lower().endswith(".pdf")
+    )
+
+    if not pdf_files:
+        raise FileNotFoundError(f"No PDF files found in: {pdf_dir}")
+
+    if filename:
+        if filename not in pdf_files and not os.path.isabs(filename):
+            raise FileNotFoundError(
+                f"PDF not found in {pdf_dir}: {filename}\n"
+                f"Available files:\n" + "\n".join(f"  {name}" for name in pdf_files)
+            )
+        file_path = filename if os.path.isabs(filename) else os.path.join(pdf_dir, filename)
+    else:
+        file_path = os.path.join(pdf_dir, pdf_files[0])
+
+    print(f"Testing: {file_path}")
+    data = extract_order_details(file_path)
+    print(json.dumps(data, indent=2))
+    return data
+
+
 if __name__ == "__main__":
-    import os
-    import json
+    import sys
 
-    uploads_dir = "uploads"
-    output_dir = "uploads"
-
-    os.makedirs(output_dir, exist_ok=True)
-
-    for filename in os.listdir(uploads_dir):
-        if not filename.lower().endswith(".pdf"):
-            continue
-
-        file_path = os.path.join(uploads_dir, filename)
-        base_name = os.path.splitext(filename)[0]
-        output_path = os.path.join(output_dir, f"{base_name}.json")
-
-        print(f"Processing: {file_path}")
-
-        try:
-            data = extract_order_details(file_path)
-
-            with open(output_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
-
-            print(f"Saved: {output_path}")
-
-        except Exception as e:
-            print(f"Failed: {file_path}")
-            print(f"Error: {e}")
+    chosen = sys.argv[1] if len(sys.argv) > 1 else ""
+    test_one_pdf(chosen)

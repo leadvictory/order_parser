@@ -8,9 +8,8 @@ from config import (
     GMAIL_APP_PASSWORD,
     SAVE_DIR,
     ALLOWED_EXTENSIONS,
-    FILTER_FROM_EMAIL,
 )
-from email_utils import decode_mime_words, sanitize_filename, unique_path
+from email_utils import decode_mime_words, load_allowed_senders, sanitize_filename, unique_path
 
 
 def connect_imap():
@@ -19,10 +18,23 @@ def connect_imap():
     return mail
 
 
-def fetch_unread_message_uids(mail):
+def _unseen_from_query(senders):
+    """IMAP search for unread mail from any allowed sender."""
+    if not senders:
+        return None
+    criteria = f'FROM "{senders[-1]}"'
+    for address in reversed(senders[:-1]):
+        criteria = f'OR FROM "{address}" {criteria}'
+    return f"(UNSEEN {criteria})"
+
+
+def fetch_unread_message_uids(mail, senders=None):
     mail.select("INBOX")
-    # search_criteria = f'(UNSEEN FROM "{FILTER_FROM_EMAIL}")'
-    search_criteria = "(UNSEEN)"
+    if senders is None:
+        senders = load_allowed_senders()
+    search_criteria = _unseen_from_query(senders)
+    if not search_criteria:
+        return []
     status, data = mail.uid("search", None, search_criteria)
 
     if status != "OK":

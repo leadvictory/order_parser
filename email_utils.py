@@ -18,6 +18,29 @@ from config import (
 )
 
 
+def load_allowed_senders(csv_path=None):
+    """Email addresses allowed to create orders. Same file as the dashboard sender list."""
+    from config import FILTER_FROM_EMAIL
+
+    path = Path(csv_path) if csv_path else Path(__file__).resolve().parent / "senders.csv"
+    if not path.is_file():
+        fallback = (FILTER_FROM_EMAIL or "").strip().lower()
+        return [fallback] if fallback else []
+
+    allowed = []
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            address = (row.get("email") or "").strip().lower()
+            if address and address not in allowed:
+                allowed.append(address)
+    return allowed
+
+
+def sender_address(from_header):
+    _, address = parseaddr(from_header or "")
+    return address.strip().lower()
+
+
 def load_processed_uids():
     if PROCESSED_FILE.exists():
         try:
